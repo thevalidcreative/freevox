@@ -3,6 +3,7 @@ import tempfile
 
 os.environ["FREEVOX_DATA"] = tempfile.mkdtemp(prefix="freevox-test-")
 os.environ.setdefault("FREEVOX_THREADS", "2")
+os.environ["FREEVOX_SMTP_HOST"] = ""  # ignore any .env in the project folder
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

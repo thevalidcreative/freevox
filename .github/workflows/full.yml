@@ -1,0 +1,71 @@
+name: Mac, Windows and browsers
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["app/**", "site/**", "tests/**", "run.*", "requirements*.txt", "Dockerfile", ".github/workflows/full.yml"]
+permissions:
+  contents: read
+concurrency: { group: full, cancel-in-progress: true }
+jobs:
+  computer:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-latest, windows-latest, ubuntu-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env: { PYTHONUTF8: "1" }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - name: Install ffmpeg
+        run: |
+          case "$RUNNER_OS" in
+            macOS) brew install ffmpeg ;;
+            Windows) choco install ffmpeg -y --no-progress ;;
+            Linux) sudo apt-get update && sudo apt-get install -y ffmpeg ;;
+          esac
+      - name: Start Freevox the way the README says
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then cmd //c run.bat > server.log 2>&1 & else ./run.sh > server.log 2>&1 & fi
+          pip install -q playwright httpx && python -m playwright install --with-deps chromium
+          python tests/smoke.py app http://localhost:8000
+      - name: Server log
+        if: always()
+        run: tail -n 60 server.log
+      - name: Every test, with the real models
+        if: always()
+        run: |
+          PY=.venv/bin/python; [ "$RUNNER_OS" = Windows ] && PY=.venv/Scripts/python
+          $PY -m pip install -q -r requirements-dev.txt
+          $PY -m pytest -q --durations=5
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build -d
+      - run: pip install -q playwright httpx && python -m playwright install --with-deps chromium
+      - run: python tests/smoke.py app http://localhost:8000
+      - if: always()
+        run: docker compose logs --tail 40
+  website:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, browser: chromium }
+          - { os: ubuntu-latest, browser: firefox }
+          - { os: macos-latest, browser: webkit }
+          - { os: windows-latest, browser: chromium }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install playwright httpx
+      - run: python -m playwright install --with-deps ${{ matrix.browser }}
+      - run: python tests/smoke.py site https://freevox-six.vercel.app ${{ matrix.browser }}

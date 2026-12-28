@@ -19,8 +19,16 @@ A free, self-hosted voice platform in the style of ElevenLabs. It uses open mode
 
 You need Python 3.11 or newer and ffmpeg, about 5 GB of free disk space and 8 GB of memory. No graphics card is needed.
 
+On Mac or Linux:
+
 ```bash
 ./run.sh
+```
+
+On Windows:
+
+```bat
+run.bat
 ```
 
 Or with Docker:
@@ -82,6 +90,8 @@ Without email settings, anyone who can reach the server can sign up straight awa
 ```bash
 ./run.sh reset-password someone@example.com
 ```
+
+On Windows, use `run.bat reset-password someone@example.com`.
 
 With Docker, use `docker compose exec freevox python -m app.admin reset-password someone@example.com`.
 
