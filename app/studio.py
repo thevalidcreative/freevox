@@ -165,7 +165,7 @@ def dub_draft(user_id: str, source: str, name: str, language: str, target: str, 
             s["source"] = s["text"]
             if whisper:
                 clip = x[int(max(0, s["start"] - 0.1) * stt.RATE):int((s["end"] + 0.1) * stt.RATE)]
-                s["text"] = stt._decode(stt._whisper(r["language"], "translate", True), clip, True).text.strip()
+                s["text"] = stt._decode(stt._whisper_base(r["language"], "translate"), clip, True).text.strip()
             elif written:
                 s["text"] = lines[i]
             elif not same:

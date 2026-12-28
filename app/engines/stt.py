@@ -1,5 +1,6 @@
 """Speech to text: find speech, transcribe it, label speakers, build readable segments."""
 import re
+import threading
 from functools import reduce
 
 import numpy as np
@@ -8,8 +9,8 @@ from .. import config
 from .runtime import once, path, slot
 
 RATE = 16000
+_diarizing = threading.Lock()
 PARAKEET = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/"
-WHISPER = "sherpa-onnx-whisper-turbo/turbo-"  # accurate, but can't translate and is slower
 WHISPER_BASE = "sherpa-onnx-whisper-base/base-"  # quick language check, and translation of last resort
 PARAKEET_LANGS = set("bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro ru sk sl es sv uk".split())
 
@@ -23,12 +24,19 @@ def _parakeet():
 
 
 @once
-def _whisper(language: str, task: str, base: bool = False):
+def _whisper_base(language: str, task: str):
     import sherpa_onnx as so
-    model = WHISPER_BASE if base else WHISPER
     return so.OfflineRecognizer.from_whisper(
-        encoder=path(model + "encoder.int8.onnx"), decoder=path(model + "decoder.int8.onnx"), tokens=path(model + "tokens.txt"),
+        encoder=path(WHISPER_BASE + "encoder.int8.onnx"), decoder=path(WHISPER_BASE + "decoder.int8.onnx"), tokens=path(WHISPER_BASE + "tokens.txt"),
         num_threads=config.THREADS, language=language, task=task)
+
+
+@once
+def _whisper():
+    """Accurate in every language, but slower than Parakeet and unable to translate."""
+    from faster_whisper import WhisperModel
+    path("whisper-turbo/model.bin")
+    return WhisperModel(str(config.MODELS / "whisper-turbo"), device="cpu", compute_type="int8", cpu_threads=config.THREADS)
 
 
 @once
@@ -38,8 +46,8 @@ def _diarizer(num_speakers: int):
         segmentation=so.OfflineSpeakerSegmentationModelConfig(
             pyannote=so.OfflineSpeakerSegmentationPyannoteModelConfig(model=path("sherpa-onnx-pyannote-segmentation-3-0/model.onnx")),
             num_threads=config.THREADS),
-        embedding=so.SpeakerEmbeddingExtractorConfig(model=path("wespeaker_en_voxceleb_resnet34_LM.onnx"), num_threads=config.THREADS),
-        clustering=so.FastClusteringConfig(num_clusters=num_speakers or -1, threshold=0.5), min_duration_on=0.3, min_duration_off=0.5))
+        embedding=so.SpeakerEmbeddingExtractorConfig(model=path("wespeaker_en_voxceleb_CAM++.onnx"), num_threads=config.THREADS),
+        clustering=so.FastClusteringConfig(num_clusters=num_speakers or -1, threshold=0.8), min_duration_on=0.3, min_duration_off=0.5))
 
 
 def speech_regions(x: np.ndarray) -> list[tuple[float, float]]:
@@ -68,20 +76,29 @@ def speech_regions(x: np.ndarray) -> list[tuple[float, float]]:
 def _decode(rec, x: np.ndarray, whisper: bool = False):
     st = rec.create_stream()
     if whisper:  # the default cuts off fast speech and non-Latin scripts
-        st.set_option("max_tokens_per_second", "30")
-        st.set_option("max_context_tokens", "440")
+        st.set_option("max_tokens_per_second", "16")
     st.accept_waveform(RATE, x)
     with slot:
         rec.decode_stream(st)
     return st.result
 
 
+def _listen(x: np.ndarray, language: str) -> str:
+    """Whisper checks its own output, and tries again when it gets stuck repeating itself."""
+    with slot:
+        segs, _ = _whisper().transcribe(x, language=language, beam_size=2, without_timestamps=True, condition_on_previous_text=False)
+        return " ".join(s.text.strip() for s in segs if s.compression_ratio < 3)
+
+
 def detect_language(x: np.ndarray, regions) -> str:
     a, b = max(regions[:5], key=lambda r: r[1] - r[0])
     clip = x[int(a * RATE):int(b * RATE)]
-    quick = _decode(_whisper("", "transcribe", True), clip, True).lang or "en"
+    quick = _decode(_whisper_base("", "transcribe"), clip, True).lang or "en"
     # The quick model confuses some pairs, such as Hindi and Urdu.
-    return quick if quick in PARAKEET_LANGS else _decode(_whisper("", "transcribe"), clip, True).lang or quick
+    if quick in PARAKEET_LANGS:
+        return quick
+    with slot:
+        return _whisper().detect_language(clip)[0]
 
 
 def _join(a: str, b: str) -> str:
@@ -89,20 +106,20 @@ def _join(a: str, b: str) -> str:
     return a + ("" if ord(b[0]) > 0x3000 and not 0xAC00 <= ord(b[0]) <= 0xD7A3 else " ") + b
 
 
-def _words(result, t0: float, t1: float, exact: bool) -> list[dict]:
-    """Word timings from the model when it gives them (exact), otherwise shared out by word length.
+def _exact_words(result, t0: float, t1: float) -> list[dict]:
+    """Words with the timings the model gave them."""
+    words, durs = [], getattr(result, "durations", None) or [0.1] * len(result.tokens)
+    for tok, ts, d in zip(result.tokens, result.timestamps, durs):
+        if tok.startswith((" ", "▁")) or not words:
+            words.append({"text": "", "start": t0 + ts, "end": 0})
+        words[-1]["text"] += tok.strip(" ▁")
+        words[-1]["end"] = min(t0 + ts + d, t1 + 0.2)
+    return [w for w in words if w["text"]]
 
-    Whisper's tokens must not be read: one can hold part of a character, which fails to decode.
-    """
-    if exact and result.tokens:
-        words, durs = [], getattr(result, "durations", None) or [0.1] * len(result.tokens)
-        for tok, ts, d in zip(result.tokens, result.timestamps, durs):
-            if tok.startswith((" ", "▁")) or not words:
-                words.append({"text": "", "start": t0 + ts, "end": 0})
-            words[-1]["text"] += tok.strip(" ▁")
-            words[-1]["end"] = min(t0 + ts + d, t1 + 0.2)
-        return [w for w in words if w["text"]]
-    text = re.sub(r"(?<=[,.!?;:])(?=[\u3040-\u9fff])", " ", result.text.strip())
+
+def _spread_words(text: str, t0: float, t1: float) -> list[dict]:
+    """Words sharing out the time between t0 and t1 by length."""
+    text = re.sub(r"(?<=[,.!?;:])(?=[\u3040-\u9fff])", " ", text.strip())
     parts = re.findall(r"[^\s。！？，、；]+[。！？，、；]*", text)
     total, pos, out = sum(len(p) + 1 for p in parts), 0, []
     for p in parts:
@@ -112,10 +129,17 @@ def _words(result, t0: float, t1: float, exact: bool) -> list[dict]:
     return out
 
 
-def diarize(x: np.ndarray, num_speakers: int = 0) -> list[tuple[float, float, int]]:
-    d = _diarizer(num_speakers)
-    with slot:
-        turns = d.process(x).sort_by_start_time()
+def diarize(x: np.ndarray, num_speakers: int = 0, progress=lambda p: None) -> list[tuple[float, float, int]]:
+    def tick(done, total):
+        progress(done / max(total, 1))
+        return 0
+    with _diarizing:  # not the shared slot: a long meeting takes minutes, and speech requests shouldn't wait for it
+        turns = _diarizer(num_speakers).process(x, tick).sort_by_start_time()
+    talk: dict[int, float] = {}
+    for t in turns:
+        talk[t.speaker] = talk.get(t.speaker, 0) + t.end - t.start
+    if not num_speakers:  # laughter and noise can look like extra people who barely speak
+        turns = [t for t in turns if talk[t.speaker] >= 0.02 * sum(talk.values())]
     order: dict[int, int] = {}
     return [(t.start, t.end, order.setdefault(t.speaker, len(order))) for t in turns]
 
@@ -151,15 +175,19 @@ def transcribe(x: np.ndarray, language: str = "", speakers: bool = False, num_sp
     regions = speech_regions(x)
     if not regions:
         return {"language": language or "", "text": "", "words": [], "segments": [], "speakers": 0, "exact_timing": True}
-    language = language or detect_language(x, regions)
+    if language not in PARAKEET_LANGS and language not in _whisper().supported_languages:
+        language = detect_language(x, regions)  # none given, or not one we know
     fast = language in PARAKEET_LANGS and not translate
-    rec = _parakeet() if fast else _whisper(language, "translate" if translate else "transcribe", translate)
     words = []
     for n, (a, b) in enumerate(regions):
         a, b = max(0, a - 0.1), min(len(x) / RATE, b + 0.1)
-        words += _words(_decode(rec, x[int(a * RATE):int(b * RATE)], not fast), a, b, fast)
-        progress((n + 1) / len(regions) * (0.7 if speakers else 1))
-    turns = diarize(x, num_speakers) if speakers and words else []
+        clip = x[int(a * RATE):int(b * RATE)]
+        if fast:
+            words += _exact_words(_decode(_parakeet(), clip), a, b)
+        else:
+            words += _spread_words(_decode(_whisper_base(language, "translate"), clip, True).text if translate else _listen(clip, language), a, b)
+        progress((n + 1) / len(regions) * (0.5 if speakers else 1))
+    turns = diarize(x, num_speakers, lambda p: progress(0.5 + p / 2)) if speakers and words else []
     for w in words:
         w["speaker"] = _speaker_of(w, turns)
         w["start"], w["end"] = round(w["start"], 3), round(max(w["end"], w["start"]), 3)

@@ -38,7 +38,7 @@ def done(c, gid):
 
 def voiceprint(x, sr):
     import sherpa_onnx as so
-    ex = so.SpeakerEmbeddingExtractor(so.SpeakerEmbeddingExtractorConfig(model=str(config.MODELS / "wespeaker_en_voxceleb_resnet34_LM.onnx")))
+    ex = so.SpeakerEmbeddingExtractor(so.SpeakerEmbeddingExtractorConfig(model=str(config.MODELS / "wespeaker_en_voxceleb_CAM++.onnx")))
     st = ex.create_stream()
     st.accept_waveform(sr, x)
     st.input_finished()

@@ -9,3 +9,4 @@ phonemizer-fork>=3.3
 espeakng-loader>=0.2.4
 ctranslate2>=4.6
 sentencepiece>=0.2
+faster-whisper>=1.2

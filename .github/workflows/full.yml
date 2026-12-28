@@ -47,6 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose up --build -d
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg # to make a sample video
       - run: pip install -q playwright httpx && python -m playwright install --with-deps chromium
       - run: python tests/smoke.py app http://localhost:8000
       - if: always()
