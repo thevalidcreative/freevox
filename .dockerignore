@@ -4,3 +4,4 @@ models
 .git
 __pycache__
 tests
+.env

@@ -149,6 +149,29 @@ def login(b: Credentials, request: Request, response: Response):
     return auth.login(b.email, b.password, request, response)
 
 
+@app.post("/api/auth/verify")
+def verify_email(request: Request, token: Annotated[str, Body(embed=True, max_length=200)]):
+    auth.verify_email(token, request)
+    return {"ok": True}
+
+
+@app.post("/api/auth/forgot")
+def forgot(request: Request, email: Annotated[str, Body(embed=True, max_length=254)]):
+    auth.forgot_password(email, request)
+    return {"ok": True}
+
+
+class Reset(BaseModel):
+    token: str = Field(max_length=200)
+    password: str = Field(max_length=200)
+
+
+@app.post("/api/auth/reset")
+def reset(b: Reset, request: Request):
+    auth.reset_password(b.token, b.password, request)
+    return {"ok": True}
+
+
 @app.post("/api/auth/logout")
 def logout(request: Request, response: Response):
     auth.logout(request, response)
@@ -158,7 +181,7 @@ def logout(request: Request, response: Response):
 @app.get("/api/config")
 def public_config():
     return {"languages": voices.LANGUAGES, "max_chars": config.MAX_CHARS, "max_upload_mb": config.MAX_UPLOAD_MB,
-            "max_audio_minutes": config.MAX_AUDIO_MINUTES, "signup": config.ALLOW_SIGNUP, "models_missing": [m[4] for m in models.missing()],
+            "max_audio_minutes": config.MAX_AUDIO_MINUTES, "signup": config.ALLOW_SIGNUP, "email": config.EMAIL_ON, "models_missing": [m[4] for m in models.missing()],
             "models": [{"purpose": p, "license": l} for p, l in dict.fromkeys((m[4], m[5]) for m in models.MANIFEST)]}
 
 

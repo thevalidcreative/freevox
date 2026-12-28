@@ -19,6 +19,7 @@ One process, one database file, one data folder. That is enough for a person, a 
 |---|---|
 | `app/main.py` | Routes, validation, upload handling, security headers |
 | `app/auth.py` | Accounts, sessions, API keys. Only hashes are stored. |
+| `app/mail.py`, `app/admin.py` | Account emails over SMTP; the owner's password reset command |
 | `app/jobs.py` | Queue, progress, cancelling. Each job is also the user's history entry. |
 | `app/studio.py` | What each feature does, step by step |
 | `app/engines/` | One module per kind of model |
@@ -52,13 +53,14 @@ Transcribe with speaker labels, translate, let the user edit, speak each line at
 | Speaker labels | pyannote segmentation 3.0, WeSpeaker | MIT, CC-BY-4.0 |
 | Finding speech, noise, music | Silero VAD, GTCRN, UVR MDX-Net | MIT |
 
-Pronunciation uses espeak-ng, which is GPL-3.0. That affects you if you distribute Freevox as closed-source software; running it as a service does not trigger it. Check the licences yourself before selling anything built on this.
+Freevox is licensed under GPL-3.0, the same licence as espeak-ng, which it uses for pronunciation. Check the model licences yourself before selling anything built on this.
 
 Kokoro's Japanese voices are left out because the output was not intelligible with espeak-ng.
 
 ## Safety
 
 - Cloning requires the user to confirm permission, and the time of that confirmation is stored. Clones are visible only to their owner. Speech files made with Text to speech and Studio carry an "AI-generated" tag in their metadata.
+- With email on, sign-up and password reset answer the same way whether or not an address has an account. Emailed links work once and expire, and only their hashes are stored. Resetting a password signs the account out everywhere.
 - Uploads are renamed, size-limited and opened only as known media types, so a crafted playlist cannot make the server read other files.
 
 ## Growing
@@ -72,4 +74,4 @@ Kokoro's Japanese voices are left out because the output was not intelligible wi
 
 - Sound effects and music. The good open models need a GPU, and several forbid commercial use.
 - Live conversational agents. These need a language model as well.
-- Email verification, password reset and moderation tools.
+- Moderation tools and a way to report misused voices.

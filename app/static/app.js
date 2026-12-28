@@ -321,23 +321,44 @@ function shell() {
   addEventListener('hashchange', route); route();
 }
 
-function door() {
-  let creating = S.config.signup;
+const emailed = () => location.hash.match(/^#\/(verify|reset)\/([\w-]+)$/);
+addEventListener('hashchange', () => { if (emailed()) location.reload(); });
+
+function door(mode = S.config.signup ? 'signup' : 'login', { token, note } = {}) {
+  const send = (path, json) => api('/api/auth/' + path, { json });
+  const enter = async u => { S.user = u; await loadVoices(); shell(); };
+  const M = {
+    signup: ['Create your account', 'Create account', async () => { const u = await send('signup', { email: email.value, password: pw.value }); return u.check_email ? show('login', `Check your inbox. We sent ${email.value} a link to confirm your email.`) : enter(u); }],
+    login: ['Sign in', 'Sign in', async () => enter(await send('login', { email: email.value, password: pw.value }))],
+    forgot: ['Reset your password', 'Email me a link', async () => { await send('forgot', { email: email.value }); show('login', `If ${email.value} has an account, we've sent it a link to choose a new password.`); }],
+    reset: ['Choose a new password', 'Save password', async () => { await send('reset', { token, password: pw.value }); show('login', "Password changed, and you're signed out everywhere. API keys still work, so delete any you don't recognise."); }],
+  };
   const email = h('input', { type: 'email', required: true, autocomplete: 'email' }), pw = h('input', { type: 'password', required: true });
-  const title = h('h2', { style: 'font-size:1.4rem' }), go = h('button', { className: 'btn main', type: 'submit' }), err = h('div', { className: 'err', role: 'alert', hidden: true, style: 'margin:0' }), swap = h('button', { type: 'button', className: 'link', onclick: () => { creating = !creating; draw(); } }), hint = h('span', { className: 'soft small' }, 'At least 8 characters');
-  const draw = () => { title.textContent = creating ? 'Create your account' : 'Sign in'; go.textContent = creating ? 'Create account' : 'Sign in'; swap.textContent = creating ? 'I already have an account' : 'Create an account'; swap.hidden = !S.config.signup; hint.hidden = !creating; pw.autocomplete = creating ? 'new-password' : 'current-password'; err.hidden = true; };
-  draw();
+  const title = h('h2', { style: 'font-size:1.4rem;margin:0' }), go = h('button', { className: 'btn main', type: 'submit' }), info = h('div', { className: 'info', role: 'status' }), err = h('div', { className: 'err', role: 'alert', style: 'margin:0' });
+  const hint = h('span', { className: 'soft small' }, 'At least 8 characters'), emailField = field('Email', email), pwField = h('div', {}, field('Password', pw), hint), links = h('div', { className: 'stack', style: 'gap:.5rem;align-items:flex-start' });
+  const link = (text, fn) => h('button', { type: 'button', className: 'link', onclick: fn }, text);
+  const show = (m, msg) => {
+    mode = m; title.textContent = M[m][0]; go.textContent = M[m][1]; info.textContent = msg || ''; info.hidden = !msg; err.hidden = true; pw.value = '';
+    emailField.hidden = email.disabled = m === 'reset'; pwField.hidden = pw.disabled = m === 'forgot'; hint.hidden = m === 'login'; pw.autocomplete = m === 'login' ? 'current-password' : 'new-password';
+    links.replaceChildren(...[m === 'login' && link('Forgot your password?', () => S.config.email ? show('forgot') : show('login', "This server doesn't send email. Ask its owner to run: ./run.sh reset-password YOUR_EMAIL")),
+      m === 'login' && S.config.signup && link('Create an account', () => show('signup')), m === 'signup' && link('I already have an account', () => show('login')), (m === 'forgot' || m === 'reset') && link('Back to sign in', () => show('login'))].filter(Boolean));
+  };
+  show(mode, note);
   const bars = Array.from({ length: 64 }, (_, i) => { const t = 10 + 95 * Math.abs(Math.sin(i * .37) * Math.cos(i * .11)); return h('rect', { svg: 1, x: i * 10, y: 60 - t / 2, width: 5, height: t, rx: 2.5, fill: i % 9 === 4 ? '#ffc24b' : '#3d6e61' }); });
   root.replaceChildren(h('div', { className: 'door' }, h('div', { className: 'pitch' }, h('div', { className: 'row', style: 'font-weight:700;font-size:1.15rem' }, h('img', { src: '/static/icon.svg', alt: '', width: 32 }), 'Freevox'),
     h('div', {}, h('h1', {}, 'Every voice. No meter running.'), h('p', { style: 'margin-top:1rem' }, 'Text to speech, voice cloning, transcription and dubbing on open models that run on your own machine.')),
     h('svg', { class: 'wave', viewBox: '0 0 636 120', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, bars)),
   h('div', { className: 'form' }, h('form', { className: 'stack', onsubmit: async e => { e.preventDefault(); go.disabled = true; err.hidden = true;
-    try { S.user = await api(`/api/auth/${creating ? 'signup' : 'login'}`, { json: { email: email.value, password: pw.value } }); await loadVoices(); shell(); } catch (x) { err.textContent = x.message; err.hidden = false; } finally { go.disabled = false; } } },
-    title, field('Email', email), h('div', {}, field('Password', pw), hint), err, go, swap))));
+    try { await M[mode][2](); } catch (x) { err.textContent = x.message; err.hidden = false; } finally { go.disabled = false; } } },
+    title, info, emailField, pwField, err, go, links))));
 }
 
 try {
   S.config = await api('/api/config');
-  try { S.user = await api('/api/me'); } catch (e) { if (e.status !== 401) throw e; }
-  if (S.user) { await loadVoices(); shell(); } else door();
+  const [, kind, token] = emailed() || [];
+  if (kind) history.replaceState(null, '', '/'); // keep the token out of the address bar and history
+  if (kind === 'reset') door('reset', { token });
+  else if (kind === 'verify') door('login', { note: await api('/api/auth/verify', { json: { token } }).then(() => 'Email confirmed. Sign in to start.', e => e.message.replace('Ask for a new one.', 'Sign in to get a new one.')) });
+  else try { S.user = await api('/api/me'); } catch (e) { if (e.status !== 401) throw e; }
+  if (kind) { /* the sign-in page is already showing */ } else if (S.user) { await loadVoices(); shell(); } else door();
 } catch (e) { root.replaceChildren(h('main', {}, ...page('Freevox is not responding', e.message))); }

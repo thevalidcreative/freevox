@@ -108,3 +108,4 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
   .filters{grid-template-columns:1fr 1fr}.filters>:first-child{grid-column:1/-1}.seg{grid-template-columns:56px minmax(0,1fr)}.seg>:last-child{grid-column:1/-1}
   .door .pitch{gap:1rem}.door svg.wave{height:60px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.info{background:var(--sunk);padding:.6rem .8rem;border-radius:8px;overflow-wrap:anywhere}

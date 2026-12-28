@@ -9,7 +9,9 @@ from . import config
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
-  id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, created_at REAL NOT NULL);
+  id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, created_at REAL NOT NULL, verified INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS email_tokens(
+  token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, expires_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(
   token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS api_keys(
@@ -46,14 +48,23 @@ def connect():
         con.close()
 
 
-def init() -> None:
+def init_schema() -> None:
     with connect() as c:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
+        if "verified" not in {r["name"] for r in c.execute("PRAGMA table_info(users)")}:
+            # Accounts made before verification existed keep working.
+            c.execute("ALTER TABLE users ADD COLUMN verified INTEGER NOT NULL DEFAULT 1")
+
+
+def init() -> None:
+    init_schema()
+    with connect() as c:
         # Work that was running when the server stopped cannot be resumed.
         c.execute("UPDATE generations SET status='error', error='The server restarted while this was running. Please try again.' "
                   "WHERE status IN ('queued','running')")
-        c.execute("DELETE FROM sessions WHERE expires_at < ?", (time.time(),))
+        for t in ("sessions", "email_tokens"):
+            c.execute(f"DELETE FROM {t} WHERE expires_at < ?", (time.time(),))
 
 
 def _out(row):
@@ -67,7 +78,8 @@ def _out(row):
 
 def one(sql: str, *args):
     with connect() as c:
-        return _out(c.execute(sql, args).fetchone())
+        rows = c.execute(sql, args).fetchall()
+        return _out(rows[0]) if rows else None
 
 
 def all(sql: str, *args) -> list[dict]:

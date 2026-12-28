@@ -58,12 +58,27 @@ Environment variables, all optional:
 | `FREEVOX_MAX_ACTIVE_JOBS` | 5 | Jobs each user can have running |
 | `FREEVOX_ALLOW_SIGNUP` | true | Set to false once your accounts exist |
 | `FREEVOX_SECURE_COOKIES` | false | Set to true when served over HTTPS |
+| `FREEVOX_SMTP_HOST` and the other email settings | empty | See "Email" below |
+
+Put them in a file called `.env` next to `run.sh`; both ways of starting read it. `.env.example` is a template.
+
+## Email
+
+Without email settings, anyone who can reach the server can sign up straight away, which suits a private machine. The server's owner can reset a forgotten password:
+
+```bash
+./run.sh reset-password someone@example.com
+```
+
+With Docker, use `docker compose exec freevox python -m app.admin reset-password someone@example.com`.
+
+To confirm new accounts by email and let people reset their own passwords, copy `.env.example` to `.env` and fill in the email part. Any mail provider that offers SMTP works. Accounts that existed before you turned email on keep working.
 
 ## Putting it online
 
 Run it behind a reverse proxy that adds HTTPS (Caddy, nginx or a Cloudflare Tunnel) and set `FREEVOX_SECURE_COOKIES=true`. Browsers allow microphone recording only over HTTPS or on localhost. When the proxy runs on the same machine, start uvicorn with `--proxy-headers` so sign-in limits apply per visitor.
 
-There is no email verification or password reset yet. Add both, plus terms of use and a way to report misuse of cloned voices, before opening it to the public.
+Turn on email (above) so that sign-ups are verified. Add terms of use and a way to report misuse of cloned voices before opening it to the public.
 
 ## Tests
 
@@ -73,4 +88,8 @@ There is no email verification or password reset yet. Add both, plus terms of us
 
 The tests speak with the real models and transcribe the result to check that the words are there.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and model licences.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
+
+## Licence
+
+Freevox is free software under the [GNU General Public License v3.0](LICENSE). The models it downloads have their own licences, listed in ARCHITECTURE.md.
