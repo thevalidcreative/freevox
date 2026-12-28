@@ -1,0 +1,9 @@
+services:
+  freevox:
+    build: .
+    ports: ["127.0.0.1:8000:8000"] # only this computer; see "Putting it online" in README.md
+    volumes: ["data:/data", "models:/models"]
+    restart: unless-stopped
+volumes:
+  data:
+  models:

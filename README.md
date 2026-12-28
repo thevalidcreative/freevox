@@ -1,1 +1,76 @@
-# freevox
+# Freevox
+
+A free, self-hosted voice platform in the style of ElevenLabs. It uses open models that run on your own computer's processor, so there are no per-character fees, no credits and no paid API behind it.
+
+## Start it
+
+You need Python 3.11 or newer and ffmpeg, about 5 GB of free disk space and 8 GB of memory. No graphics card is needed.
+
+```bash
+./run.sh
+```
+
+Or with Docker:
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:8000 and create an account. The first start downloads about 2 GB of models.
+
+## What it does
+
+| Feature | Notes |
+|---|---|
+| Text to speech | 59 voices in English (US, UK), Spanish, French, Hindi, Italian, Portuguese, Mandarin and Korean. Playback starts while the rest is generated. |
+| Voice cloning | From 5 to 15 seconds of speech. Cloned voices speak English. |
+| Voice design | Blend library voices into a new one. |
+| Studio | Scripts with a voice for each part. Paste `NAME: line` scripts. |
+| Transcription | Speaker labels, automatic language detection, TXT, SRT, VTT and JSON. |
+| Dubbing | Video or audio. Drafts the translation into any of the nine voice languages for you to check and edit. |
+| Voice changer | Keeps words and timing. It re-speaks the recording, so the original emotion is not carried over. |
+| Voice isolator | Removes noise, or separates a voice from music. |
+| API | `/v1` routes follow the ElevenLabs format. Reference at `/docs`. |
+
+## Use the API
+
+Create a key on the API page.
+
+```bash
+curl -X POST http://localhost:8000/v1/text-to-speech/af_heart \
+  -H "xi-api-key: YOUR_KEY" -H "Content-Type: application/json" \
+  -d '{"text": "Hello from Freevox"}' --output hello.mp3
+```
+
+`/v1/voices/add` needs one extra form field that ElevenLabs does not have: `consent=true`.
+
+## Settings
+
+Environment variables, all optional:
+
+| Name | Default | Meaning |
+|---|---|---|
+| `FREEVOX_DATA`, `FREEVOX_MODELS` | `./data`, `./models` | Where files are kept. Back up the data folder. |
+| `FREEVOX_THREADS` | all cores, up to 8 | Processor threads for each model call |
+| `FREEVOX_PARALLEL` | 1 | Model calls at the same time. Raise on large servers and lower the threads to match. |
+| `FREEVOX_MAX_CHARS` | 20000 | Longest text in one request |
+| `FREEVOX_MAX_UPLOAD_MB`, `FREEVOX_MAX_AUDIO_MINUTES` | 200, 60 | Upload limits |
+| `FREEVOX_MAX_ACTIVE_JOBS` | 5 | Jobs each user can have running |
+| `FREEVOX_ALLOW_SIGNUP` | true | Set to false once your accounts exist |
+| `FREEVOX_SECURE_COOKIES` | false | Set to true when served over HTTPS |
+
+## Putting it online
+
+Run it behind a reverse proxy that adds HTTPS (Caddy, nginx or a Cloudflare Tunnel) and set `FREEVOX_SECURE_COOKIES=true`. Browsers allow microphone recording only over HTTPS or on localhost. When the proxy runs on the same machine, start uvicorn with `--proxy-headers` so sign-in limits apply per visitor.
+
+There is no email verification or password reset yet. Add both, plus terms of use and a way to report misuse of cloned voices, before opening it to the public.
+
+## Tests
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt && .venv/bin/python -m pytest
+```
+
+The tests speak with the real models and transcribe the result to check that the words are there.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and model licences.
