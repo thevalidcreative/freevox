@@ -1,0 +1,12 @@
+name: Report a problem
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    attributes: { label: What happened?, description: "What you did, what you expected, and what you got instead." }
+    validations: { required: true }
+  - type: dropdown
+    attributes: { label: Where?, options: [The website, Freevox on my computer, Docker, The API] }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: Details, description: "Your system, browser, and any error text. Remove API keys and personal recordings." }

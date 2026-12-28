@@ -1,6 +1,19 @@
+<p align="center"><a href="https://freevox.thevalidcreative.com"><img src="docs/banner.png" alt="Freevox: Every voice. No meter running." width="820"></a></p>
+
+<p align="center">
+  <a href="https://github.com/thevalidcreative/freevox/actions/workflows/ci.yml"><img src="https://github.com/thevalidcreative/freevox/actions/workflows/ci.yml/badge.svg" alt="Checks"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0-17362f" alt="Licence: GPL-3.0"></a>
+</p>
+
 # Freevox
 
 A free, self-hosted voice platform in the style of ElevenLabs. It uses open models that run on your own computer's processor, so there are no per-character fees, no credits and no paid API behind it.
+
+**[Try the voices in your browser](https://freevox.thevalidcreative.com)**. That page covers English speech; everything below comes with the full platform.
+
+| Text to speech | Dubbing |
+|---|---|
+| ![Text to speech page](docs/speech.png) | ![Dubbing page with translated lines](docs/dubbing.png) |
 
 ## Start it
 
@@ -80,6 +93,10 @@ Run it behind a reverse proxy that adds HTTPS (Caddy, nginx or a Cloudflare Tunn
 
 Turn on email (above) so that sign-ups are verified. Add terms of use and a way to report misuse of cloned voices before opening it to the public.
 
+## The website
+
+`site/` is the page at [freevox.thevalidcreative.com](https://freevox.thevalidcreative.com). It runs the Kokoro voices inside the visitor's browser, so hosting it needs no speech server. Run it with `cd site && npm install && npm run dev`.
+
 ## Tests
 
 ```bash
@@ -88,7 +105,7 @@ Turn on email (above) so that sign-ups are verified. Add terms of use and a way 
 
 The tests speak with the real models and transcribe the result to check that the words are there.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [CONTRIBUTING.md](CONTRIBUTING.md) to help out.
 
 ## Licence
 
