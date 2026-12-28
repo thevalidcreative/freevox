@@ -21,7 +21,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -t freevox .
       - name: The image starts its tools
-        run: docker run --rm freevox sh -c "ffmpeg -version | head -1 && python -c 'import app.main, sherpa_onnx, onnxruntime, ctranslate2, sentencepiece, espeakng_loader, phonemizer'"
+        run: |
+          docker run --rm freevox sh -c "ffmpeg -version | head -1 && python -c 'import app.main, sherpa_onnx, onnxruntime, ctranslate2, sentencepiece, espeakng_loader, phonemizer'"
   site:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: site } }
