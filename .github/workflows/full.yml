@@ -51,6 +51,16 @@ jobs:
       - run: python tests/smoke.py app http://localhost:8000
       - if: always()
         run: docker compose logs --tail 40
+  email:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13", cache: pip }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install -q -r requirements.txt -r requirements-dev.txt
+      - run: python -m tests.mail_check
   website:
     strategy:
       fail-fast: false

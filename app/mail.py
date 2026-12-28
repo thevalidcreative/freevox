@@ -17,9 +17,9 @@ def _send(to: str, subject: str, body: str) -> None:
     m.set_content(body)
     try:
         if config.SMTP_SECURITY == "ssl":
-            s = smtplib.SMTP_SSL(config.SMTP_HOST, config.SMTP_PORT, timeout=20, context=ssl.create_default_context())
+            s = smtplib.SMTP_SSL(config.SMTP_HOST, config.SMTP_PORT, local_hostname="localhost", timeout=20, context=ssl.create_default_context())
         else:
-            s = smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=20)
+            s = smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, local_hostname="localhost", timeout=20)
         with s:
             if config.SMTP_SECURITY == "starttls":
                 s.starttls(context=ssl.create_default_context())

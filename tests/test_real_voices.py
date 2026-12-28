@@ -27,10 +27,10 @@ def test_languages(app, vid, lang, low):
     assert close(r["text"], voices.SAMPLES[lang]) >= low, r["text"]
 
 
-def test_hindi_and_mandarin_are_recognised(app):
-    for vid, lang in (("hf_alpha", "hi"), ("zf_xiaoxiao", "zh")):
+def test_hindi_and_mandarin_words(app):
+    for vid, lang, low in (("hf_alpha", "hi", .8), ("zf_xiaoxiao", "zh", .8)):
         r = heard(studio.preview(voices.LIBRARY[vid]))
-        assert r["language"] == lang and r["text"]
+        assert r["language"] == lang and close(r["text"], voices.SAMPLES[lang]) >= low, r["text"]
 
 
 def test_unknown_words_are_spoken(app):

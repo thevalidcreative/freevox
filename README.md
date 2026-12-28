@@ -37,7 +37,7 @@ Or with Docker:
 docker compose up --build
 ```
 
-Open http://localhost:8000 and create an account. The first start downloads about 2 GB of models.
+Open http://localhost:8000 and create an account. The first start downloads about 2.5 GB of models.
 
 ## What it does
 

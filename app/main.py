@@ -481,6 +481,16 @@ def v1_voices(u: User):
     return {"voices": [_v1_voice(v) for v in voices.for_user(u["id"])]}
 
 
+@app.get("/v2/voices", tags=["v1"])
+def v2_voices(u: User, search: str = "", page_size: int = Query(10, ge=1, le=100), next_page_token: str = Query("0", pattern=r"^\d{1,6}$")):
+    """What ElevenLabs' newer libraries call to search voices."""
+    found = [v for v in voices.for_user(u["id"]) if search.lower() in f"{v['name']} {v['description']} {v['gender']}".lower()]
+    start = int(next_page_token)
+    end = start + page_size
+    return {"voices": [_v1_voice(v) for v in found[start:end]], "has_more": end < len(found), "total_count": len(found),
+            "next_page_token": str(end) if end < len(found) else None}
+
+
 @app.get("/v1/voices/{vid}", tags=["v1"])
 def v1_voice(vid: str, u: User):
     return _v1_voice(voices.resolve(u["id"], vid))
@@ -544,6 +554,9 @@ async def v1_stt(u: User, file: UploadFile, model_id: str = Form(""), language_c
             "words": [{"text": w["text"], "start": w["start"], "end": w["end"], "type": "word", "speaker_id": f"speaker_{w['speaker']}"} for w in r["words"]]}
 
 
+@app.post("/v1/speech-to-speech/{vid}/stream", tags=["v1"])
+@app.post("/v1/voice-changer/{vid}/stream", tags=["v1"])
+@app.post("/v1/voice-changer/{vid}", tags=["v1"])
 @app.post("/v1/speech-to-speech/{vid}", tags=["v1"])
 async def v1_sts(vid: str, u: User, audio: UploadFile, output_format: str = "mp3_44100_128"):
     _check_format(output_format)
@@ -551,6 +564,7 @@ async def v1_sts(vid: str, u: User, audio: UploadFile, output_format: str = "mp3
     return await _v1_audio(await finish(u["id"], gid), output_format)
 
 
+@app.post("/v1/audio-isolation/stream", tags=["v1"])
 @app.post("/v1/audio-isolation", tags=["v1"])
 async def v1_isolation(u: User, audio: UploadFile):
     gid = await start_with_upload(audio, lambda s, n: studio.isolation(u["id"], s, n, "noise"))
@@ -567,6 +581,6 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 @app.get("/{path:path}", include_in_schema=False)
 def web(path: str):
-    if path.startswith(("api/", "v1/")):
+    if path.startswith(("api/", "v1/", "v2/")):
         raise HTTPException(404, "Not found")
     return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})

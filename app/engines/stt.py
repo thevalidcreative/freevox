@@ -9,7 +9,8 @@ from .runtime import once, path, slot
 
 RATE = 16000
 PARAKEET = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/"
-WHISPER = "sherpa-onnx-whisper-base/base-"
+WHISPER = "sherpa-onnx-whisper-turbo/turbo-"  # accurate, but can't translate and is slower
+WHISPER_BASE = "sherpa-onnx-whisper-base/base-"  # quick language check, and translation of last resort
 PARAKEET_LANGS = set("bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro ru sk sl es sv uk".split())
 
 
@@ -22,10 +23,11 @@ def _parakeet():
 
 
 @once
-def _whisper(language: str, task: str):
+def _whisper(language: str, task: str, base: bool = False):
     import sherpa_onnx as so
+    model = WHISPER_BASE if base else WHISPER
     return so.OfflineRecognizer.from_whisper(
-        encoder=path(WHISPER + "encoder.int8.onnx"), decoder=path(WHISPER + "decoder.int8.onnx"), tokens=path(WHISPER + "tokens.txt"),
+        encoder=path(model + "encoder.int8.onnx"), decoder=path(model + "decoder.int8.onnx"), tokens=path(model + "tokens.txt"),
         num_threads=config.THREADS, language=language, task=task)
 
 
@@ -66,7 +68,8 @@ def speech_regions(x: np.ndarray) -> list[tuple[float, float]]:
 def _decode(rec, x: np.ndarray, whisper: bool = False):
     st = rec.create_stream()
     if whisper:  # the default cuts off fast speech and non-Latin scripts
-        st.set_option("max_tokens_per_second", "16")
+        st.set_option("max_tokens_per_second", "30")
+        st.set_option("max_context_tokens", "440")
     st.accept_waveform(RATE, x)
     with slot:
         rec.decode_stream(st)
@@ -75,7 +78,10 @@ def _decode(rec, x: np.ndarray, whisper: bool = False):
 
 def detect_language(x: np.ndarray, regions) -> str:
     a, b = max(regions[:5], key=lambda r: r[1] - r[0])
-    return _decode(_whisper("", "transcribe"), x[int(a * RATE):int(b * RATE)], True).lang or "en"
+    clip = x[int(a * RATE):int(b * RATE)]
+    quick = _decode(_whisper("", "transcribe", True), clip, True).lang or "en"
+    # The quick model confuses some pairs, such as Hindi and Urdu.
+    return quick if quick in PARAKEET_LANGS else _decode(_whisper("", "transcribe"), clip, True).lang or quick
 
 
 def _join(a: str, b: str) -> str:
@@ -147,7 +153,7 @@ def transcribe(x: np.ndarray, language: str = "", speakers: bool = False, num_sp
         return {"language": language or "", "text": "", "words": [], "segments": [], "speakers": 0, "exact_timing": True}
     language = language or detect_language(x, regions)
     fast = language in PARAKEET_LANGS and not translate
-    rec = _parakeet() if fast else _whisper(language, "translate" if translate else "transcribe")
+    rec = _parakeet() if fast else _whisper(language, "translate" if translate else "transcribe", translate)
     words = []
     for n, (a, b) in enumerate(regions):
         a, b = max(0, a - 0.1), min(len(x) / RATE, b + 0.1)

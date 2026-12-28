@@ -156,8 +156,8 @@ def dub_draft(user_id: str, source: str, name: str, language: str, target: str, 
             raise audio.AudioError("We couldn't hear any speech in that file.")
         segs, base = r["segments"], target.split("-")[0]
         same = base == r["language"]
-        whisper = base == "en" and not same  # hears the audio itself, so it beats translating the transcript
-        written = not same and not whisper and translate.supports(r["language"], base)
+        written = not same and translate.supports(r["language"], base)
+        whisper = base == "en" and not same and not written
         ctx.progress(0.7, "Preparing" if same else "Translating")
         if written:
             lines = translate.translate([s["text"] for s in segs], r["language"], base, ctx.part(0.7, 0.98))
@@ -165,7 +165,7 @@ def dub_draft(user_id: str, source: str, name: str, language: str, target: str, 
             s["source"] = s["text"]
             if whisper:
                 clip = x[int(max(0, s["start"] - 0.1) * stt.RATE):int((s["end"] + 0.1) * stt.RATE)]
-                s["text"] = stt._decode(stt._whisper(r["language"], "translate"), clip, True).text.strip()
+                s["text"] = stt._decode(stt._whisper(r["language"], "translate", True), clip, True).text.strip()
             elif written:
                 s["text"] = lines[i]
             elif not same:

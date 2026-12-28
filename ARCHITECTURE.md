@@ -48,7 +48,8 @@ Transcribe with speaker labels, translate, let the user edit, speak each line at
 | Turbo voices | Supertonic 2 | OpenRAIL-M (has use restrictions) |
 | Cloning | Kyutai Pocket TTS | CC-BY-4.0 (credit required) |
 | Transcription, 25 European languages | NVIDIA Parakeet TDT 0.6B v3 | CC-BY-4.0 (credit required) |
-| Other languages, translation to English | OpenAI Whisper base | MIT |
+| Other languages | OpenAI Whisper large-v3-turbo | MIT |
+| Language detection | OpenAI Whisper base | MIT |
 | Translation to other languages | Meta M2M100 418M | MIT |
 | Speaker labels | pyannote segmentation 3.0, WeSpeaker | MIT, CC-BY-4.0 |
 | Finding speech, noise, music | Silero VAD, GTCRN, UVR MDX-Net | MIT |

@@ -35,7 +35,7 @@ class Inbox:
 def inbox(app, monkeypatch):
     auth._attempts.clear()
     box = Inbox()
-    c = Controller(box, hostname="127.0.0.1", port=8425)
+    c = Controller(box, hostname="127.0.0.1", port=8425, server_hostname="localhost", ready_timeout=30)
     c.start()
     for k, v in dict(EMAIL_ON=True, SMTP_HOST="127.0.0.1", SMTP_PORT=8425, SMTP_SECURITY="none", SMTP_FROM="fv@voice.test", PUBLIC_URL="https://voice.test").items():
         monkeypatch.setattr(config, k, v)

@@ -3,6 +3,8 @@
 python tests/smoke.py app http://localhost:8000
 python tests/smoke.py site https://freevox.thevalidcreative.com chromium|firefox|webkit
 """
+import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -12,6 +14,13 @@ import httpx
 from playwright.sync_api import sync_playwright
 
 SAID = "Good morning. Tomorrow we will talk about gardening and the weather in spring."
+
+
+def until(check, seconds: int) -> None:  # page.wait_for_function is blocked by the pages' security policy
+    end = time.time() + seconds
+    while not check():
+        assert time.time() < end, "timed out"
+        time.sleep(0.3)
 
 
 def app(url: str) -> None:
@@ -32,7 +41,7 @@ def app(url: str) -> None:
     voice.write_bytes(r.content)
     print("ok  API speech", len(r.content), "bytes", flush=True)
     with sync_playwright() as p:
-        b = p.chromium.launch(args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", f"--use-file-for-fake-audio-capture={voice}",
+        b = p.chromium.launch(executable_path=os.environ.get("CHROMIUM"), args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", f"--use-file-for-fake-audio-capture={voice}",
                                     "--autoplay-policy=no-user-gesture-required"])
         page = b.new_page()
         page.set_default_timeout(180_000)
@@ -48,7 +57,7 @@ def app(url: str) -> None:
         page.fill("textarea.big", SAID)
         button("Generate speech").click()
         page.wait_for_selector(".job a:has-text('MP3')")
-        page.wait_for_function("document.querySelector('audio').currentTime > 0.3")
+        until(lambda: page.locator("audio").first.evaluate("a => a.currentTime") > 0.3, 60)
         print("ok  speech plays", flush=True)
 
         def finish(link: str, go: str) -> None:
@@ -70,6 +79,32 @@ def app(url: str) -> None:
         heard = page.locator("main .card").inner_text()
         assert "gardening" in heard.lower(), heard
         print("ok  microphone recording transcribed:", " ".join(heard.split()), flush=True)
+
+        page.get_by_role("link", name="Voices", exact=True).click()
+        button("Clone a voice").click()
+        box = page.get_by_role("dialog")
+        box.get_by_role("button", name="Record", exact=True).click()
+        page.wait_for_timeout(13_000)
+        box.get_by_role("button", name="Stop (").click()
+        box.get_by_label("Name").fill("Smoke clone")
+        box.get_by_label("This is my voice").check()
+        box.get_by_role("button", name="Create voice").click()
+        page.locator(".name", has_text="Smoke clone").wait_for()
+        mine = next(v for v in c.get("/api/voices").json() if v["name"] == "Smoke clone")
+        r = httpx.post(f"{url}/v1/text-to-speech/{mine['id']}", headers={"xi-api-key": key}, json={"text": SAID}, timeout=180)
+        assert r.status_code == 200 and len(r.content) > 10_000, r.text
+        print("ok  voice cloned from the microphone speaks", flush=True)
+
+        video = voice.with_name("clip.mp4")
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=10", "-i", str(voice), "-pix_fmt", "yuv420p", "-shortest", str(video)], check=True)
+        page.get_by_role("link", name="Dubbing", exact=True).click()
+        page.get_by_label("Dub into").select_option("es")
+        page.locator("input[type=file]").set_input_files(video)
+        button("Start dub").click()
+        button("Create dub").click()
+        page.locator("video").wait_for()
+        until(lambda: page.locator("video").evaluate("v => v.videoWidth") == 320, 60)
+        print("ok  video dubbed into Spanish", flush=True)
         assert not errors, errors
         b.close()
 
@@ -83,7 +118,7 @@ def site(url: str, browser: str) -> None:
         page.fill("#text", "Hello from Freevox. This is a short test.")
         t = time.time()
         page.click("#go")
-        page.wait_for_function("!document.getElementById('result').hidden || document.querySelector('#status.bad')", timeout=400_000)
+        until(lambda: page.locator("#result").is_visible() or page.locator("#status.bad").count(), 400)
         status = page.inner_text("#status")
         print(browser, f"{time.time() - t:.0f}s", status, flush=True)
         assert status.startswith("Ready"), status
