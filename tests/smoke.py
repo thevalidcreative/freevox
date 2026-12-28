@@ -77,7 +77,7 @@ def app(url: str) -> None:
         button("Transcribe").click()
         page.wait_for_selector(".seg")
         heard = page.locator("main .card").inner_text()
-        assert "gardening" in heard.lower(), heard
+        assert "gardening" in heard.lower() and "Speaker 2" not in heard, heard
         print("ok  microphone recording transcribed:", " ".join(heard.split()), flush=True)
 
         page.get_by_role("link", name="Voices", exact=True).click()

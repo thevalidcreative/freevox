@@ -55,6 +55,16 @@ def test_transcript_with_speakers(app, ana, talk):
     assert "Speaker 2:" in ana.get(f"/api/generations/{g['id']}/transcript.srt").text
 
 
+def test_one_person_is_one_speaker(app):
+    """A microphone still adjusting its volume used to turn the first word into a second speaker."""
+    x, sr = tts.speak(voices.LIBRARY["af_heart"], "Good morning. Tomorrow we will talk about gardening and the weather in spring.")
+    loop = np.concatenate([audio.resample(x, sr, 16000)] * 3)
+    for start in (0.75, 3.0, 3.25, 4.25, 4.5):
+        clip = loop[int(start * 16000):int((start + 8) * 16000)].copy()
+        clip[:16000] *= np.linspace(.05, 1, 16000, dtype=np.float32)
+        assert len({k for *_, k in stt.diarize(clip)}) == 1, start
+
+
 def test_silence_and_junk_give_clear_errors(app, ana, tmp_path):
     quiet = tmp_path / "quiet.wav"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc=d=3", str(quiet)], check=True)

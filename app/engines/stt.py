@@ -12,6 +12,7 @@ RATE = 16000
 _diarizing = threading.Lock()
 PARAKEET = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/"
 WHISPER_BASE = "sherpa-onnx-whisper-base/base-"  # quick language check, and translation of last resort
+VOICES = "wespeaker_en_voxceleb_CAM++.onnx"
 PARAKEET_LANGS = set("bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro ru sk sl es sv uk".split())
 
 
@@ -46,8 +47,14 @@ def _diarizer(num_speakers: int):
         segmentation=so.OfflineSpeakerSegmentationModelConfig(
             pyannote=so.OfflineSpeakerSegmentationPyannoteModelConfig(model=path("sherpa-onnx-pyannote-segmentation-3-0/model.onnx")),
             num_threads=config.THREADS),
-        embedding=so.SpeakerEmbeddingExtractorConfig(model=path("wespeaker_en_voxceleb_CAM++.onnx"), num_threads=config.THREADS),
+        embedding=so.SpeakerEmbeddingExtractorConfig(model=path(VOICES), num_threads=config.THREADS),
         clustering=so.FastClusteringConfig(num_clusters=num_speakers or -1, threshold=0.8), min_duration_on=0.3, min_duration_off=0.5))
+
+
+@once
+def _voiceprinter():
+    import sherpa_onnx as so
+    return so.SpeakerEmbeddingExtractor(so.SpeakerEmbeddingExtractorConfig(model=path(VOICES), num_threads=config.THREADS))
 
 
 def speech_regions(x: np.ndarray) -> list[tuple[float, float]]:
@@ -129,19 +136,46 @@ def _spread_words(text: str, t0: float, t1: float) -> list[dict]:
     return out
 
 
+def _join_same_voices(x: np.ndarray, turns: list[tuple[float, float, int]]) -> list[tuple[float, float, int]]:
+    """Short recordings often split one person in two, so voices that sound alike become one speaker."""
+    def voiceprint(k):
+        clips = [x[int(a * RATE):int(b * RATE)] for a, b, s in turns if s == k]
+        st = _voiceprinter().create_stream()
+        st.accept_waveform(RATE, np.concatenate(clips)[:30 * RATE])
+        st.input_finished()
+        v = np.array(_voiceprinter().compute(st))
+        return v / np.linalg.norm(v), sum(map(len, clips)) / RATE
+
+    def needed(seconds):  # a voice heard for only a moment gives a rougher print, and under 0.7 s says nothing about who it is
+        return 0.55 if seconds >= 1.5 else 0.3 if seconds >= 0.7 else -1
+    prints = {k: voiceprint(k) for k in {t[2] for t in turns}}
+    while len(prints) > 1:
+        # In real meetings the same person scored 0.55 or more and different people up to 0.5.
+        extra, a, b = max((float(prints[a][0] @ prints[b][0]) - needed(min(prints[a][1], prints[b][1])), a, b)
+                          for a in prints for b in prints if a < b)
+        if extra < 0:
+            break
+        turns = [(s, e, a if k == b else k) for s, e, k in turns]
+        del prints[b]
+        prints[a] = voiceprint(a)
+    return turns
+
+
 def diarize(x: np.ndarray, num_speakers: int = 0, progress=lambda p: None) -> list[tuple[float, float, int]]:
     def tick(done, total):
         progress(done / max(total, 1))
         return 0
     with _diarizing:  # not the shared slot: a long meeting takes minutes, and speech requests shouldn't wait for it
-        turns = _diarizer(num_speakers).process(x, tick).sort_by_start_time()
+        turns = [(t.start, t.end, t.speaker) for t in _diarizer(num_speakers).process(x, tick).sort_by_start_time()]
+        if not num_speakers:
+            turns = _join_same_voices(x, turns)
     talk: dict[int, float] = {}
-    for t in turns:
-        talk[t.speaker] = talk.get(t.speaker, 0) + t.end - t.start
+    for a, b, k in turns:
+        talk[k] = talk.get(k, 0) + b - a
     if not num_speakers:  # laughter and noise can look like extra people who barely speak
-        turns = [t for t in turns if talk[t.speaker] >= 0.02 * sum(talk.values())]
+        turns = [t for t in turns if talk[t[2]] >= 0.02 * sum(talk.values())]
     order: dict[int, int] = {}
-    return [(t.start, t.end, order.setdefault(t.speaker, len(order))) for t in turns]
+    return [(a, b, order.setdefault(k, len(order))) for a, b, k in turns]
 
 
 def _speaker_of(w: dict, turns) -> int:
